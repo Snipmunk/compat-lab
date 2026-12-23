@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="lab.desk">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="33" />
     <application android:label="Testfelder" android:hasCode="true">
-        <activity android:name=".FieldsActivity" android:exported="true" android:windowSoftInputMode="stateVisible|adjustResize"
+        <activity android:name=".FieldsActivity" android:exported="true" android:launchMode="singleTop" android:windowSoftInputMode="stateVisible|adjustResize"
             android:theme="@android:style/Theme.Material.Light">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

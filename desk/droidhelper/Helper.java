@@ -185,8 +185,17 @@ public class Helper extends Instrumentation {
     }
 
     private void motion(long down, int action, float x, float y) {
-        MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
-        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        // A finger, not an unknown tool: lists with item selection (the system file picker) ignore the latter.
+        MotionEvent.PointerProperties finger = new MotionEvent.PointerProperties();
+        finger.toolType = MotionEvent.TOOL_TYPE_FINGER;
+        MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
+        at.x = x;
+        at.y = y;
+        at.pressure = action == MotionEvent.ACTION_UP ? 0 : 1;
+        at.size = 1;
+        MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1,
+            new MotionEvent.PointerProperties[] {finger}, new MotionEvent.PointerCoords[] {at}, 0, 0, 1, 1, 0, 0,
+            InputDevice.SOURCE_TOUCHSCREEN, 0);
         ui.injectInputEvent(event, true);
         event.recycle();
     }
