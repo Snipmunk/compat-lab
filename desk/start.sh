@@ -37,21 +37,33 @@ fi
 nohup "$work/venv/bin/python3" desk/server.py > "$work/server.log" 2>&1 &
 server=$!
 unset LAB_TOKEN
-found=
+address=
 for try in 1 2 3 4 5 6; do
   log="$work/tunnel-$try.log"
   nohup "$work/cloudflared" tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:8765 > "$log" 2>&1 &
   tunnel=$!
+  found=; code=
   for _ in $(seq 40); do
     sleep 1
     found="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$log" | head -1 || true)"
     [ -z "$found" ] || break
   done
-  [ -z "$found" ] || break
+  if [ -n "$found" ]; then
+    for _ in $(seq 12); do   # 401 from our own server through the public address: the whole way works
+      sleep 5
+      code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' --doh-url https://1.1.1.1/dns-query "$found/ping" || true)"
+      [ "$code" != 401 ] || { address="$found"; break; }
+    done
+  fi
+  [ -z "$address" ] || break
+  echo "tunnel attempt $try failed (last code $code)"
   kill "$tunnel" 2>/dev/null || true
   sleep $((5 * try))
 done
-[ -n "$found" ] || { tail -20 "$log"; exit 1; }
-kill -0 "$server" || { tail -20 "$work/server.log"; exit 1; }
-echo "$found" > url.txt
-echo "desk is up"
+if [ -z "$address" ]; then
+  tail -15 "$work/server.log"
+  tail -15 "$log" | sed -E 's#https://[a-z0-9-]+\.trycloudflare\.com#(address)#g'
+  exit 1
+fi
+echo "$address" > url.txt
+echo "desk is up, tunnel attempt $try"

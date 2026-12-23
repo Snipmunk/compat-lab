@@ -107,8 +107,10 @@ case "mouse":
         if action == "click" { for n in 1...Int64(numbers.count > 2 ? max(1, numbers[2]) : 1) { mouse(down, point, n); mouse(up, point, n) } }
         if action == "drag" {
             mouse(down, point)
-            for step in 1...10 { mouse(.leftMouseDragged, CGPoint(x: point.x + (numbers[2] - point.x) * Double(step) / 10, y: point.y + (numbers[3] - point.y) * Double(step) / 10)) }
-            mouse(up, CGPoint(x: numbers[2], y: numbers[3]))
+            let target = CGPoint(x: numbers[2], y: numbers[3])
+            let stepX: Double = (target.x - point.x) / 10, stepY: Double = (target.y - point.y) / 10
+            for step in 1...10 { mouse(.leftMouseDragged, CGPoint(x: point.x + stepX * Double(step), y: point.y + stepY * Double(step))) }
+            mouse(up, target)
         }
     }
     out([:] as [String: String])
@@ -120,19 +122,30 @@ case "focus":
         let element = element as! AXUIElement
         result["role"] = attribute(element, kAXRoleAttribute) as? String ?? ""
         result["subrole"] = attribute(element, kAXSubroleAttribute) as? String ?? ""
-        result["name"] = attribute(element, kAXTitleAttribute) as? String ?? attribute(element, kAXDescriptionAttribute) as? String ?? ""
+        let title = attribute(element, kAXTitleAttribute) as? String
+        let description = attribute(element, kAXDescriptionAttribute) as? String
+        result["name"] = title ?? description ?? ""
         if let text = attribute(element, kAXValueAttribute) as? String { result["text"] = String(text.prefix(20000)) }
     }
     out(result)
 case "windows":
     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-    out(["windows": list.map { row -> [String: Any] in
+    var rows: [[String: Any]] = []
+    for row in list {
         let bounds = row[kCGWindowBounds as String] as? [String: Double] ?? [:]
-        return ["title": row[kCGWindowName as String] ?? "", "exe": row[kCGWindowOwnerName as String] ?? "", "pid": row[kCGWindowOwnerPID as String] ?? 0,
-                "layer": row[kCGWindowLayer as String] ?? 0, "front": (row[kCGWindowOwnerPID as String] as? Int32 ?? 0) == front,
-                "rect": [bounds["X"] ?? 0, bounds["Y"] ?? 0, (bounds["X"] ?? 0) + (bounds["Width"] ?? 0), (bounds["Y"] ?? 0) + (bounds["Height"] ?? 0)]]
-    }])
+        let x = bounds["X"] ?? 0, y = bounds["Y"] ?? 0, width = bounds["Width"] ?? 0, height = bounds["Height"] ?? 0
+        let pid = row[kCGWindowOwnerPID as String] as? Int32 ?? 0
+        var entry: [String: Any] = [:]
+        entry["title"] = row[kCGWindowName as String] as? String ?? ""
+        entry["exe"] = row[kCGWindowOwnerName as String] as? String ?? ""
+        entry["pid"] = Int(pid)
+        entry["layer"] = row[kCGWindowLayer as String] as? Int ?? 0
+        entry["front"] = pid == front
+        entry["rect"] = [x, y, x + width, y + height]
+        rows.append(entry)
+    }
+    out(["windows": rows])
 case "activate":
     let expression = try! NSRegularExpression(pattern: args[1], options: [.caseInsensitive])
     guard let app = NSWorkspace.shared.runningApplications.first(where: { app in
@@ -143,7 +156,11 @@ case "activate":
     out(["front": NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier, "app": app.localizedName ?? ""])
 case "clip":
     if args.count > 2 && args[1] == "set" { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(args[2], forType: .string); out(["set": args[2].count]) }
-    else { out(["text": NSPasteboard.general.string(forType: .string) as Any? ?? NSNull(), "types": NSPasteboard.general.types?.map(\.rawValue) ?? []]) }
+    else {
+        var result: [String: Any] = ["types": (NSPasteboard.general.types ?? []).map { $0.rawValue }]
+        if let text = NSPasteboard.general.string(forType: .string) { result["text"] = text } else { result["text"] = NSNull() }
+        out(result)
+    }
 case "layout":
     let all = TISCreateInputSourceList(nil, true).takeRetainedValue() as! [TISInputSource]
     guard let input = all.first(where: {
