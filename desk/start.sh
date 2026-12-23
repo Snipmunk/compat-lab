@@ -37,6 +37,14 @@ fi
 nohup "$work/venv/bin/python3" desk/server.py > "$work/server.log" 2>&1 &
 server=$!
 unset LAB_TOKEN
+# Asks 1.1.1.1 for the fresh name itself: the local resolver may remember that it did not exist yet, and Apple's curl
+# has no DNS over HTTPS.
+reach() {
+  local host="${1#https://}" ip
+  ip="$(curl -s -m 8 -H 'accept: application/dns-json' "https://1.1.1.1/dns-query?name=$host&type=A" | grep -oE '"data":"[0-9.]+"' | head -1 | cut -d'"' -f4)"
+  [ -n "$ip" ] || { echo "no-address"; return 0; }
+  curl -s -o /dev/null -m 10 -w '%{http_code}' --resolve "$host:443:$ip" "$1/ping" || true
+}
 address=
 for try in 1 2 3 4 5 6; do
   log="$work/tunnel-$try.log"
@@ -51,7 +59,7 @@ for try in 1 2 3 4 5 6; do
   if [ -n "$found" ]; then
     for _ in $(seq 12); do   # 401 from our own server through the public address: the whole way works
       sleep 5
-      code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' --doh-url https://1.1.1.1/dns-query "$found/ping" || true)"
+      code="$(reach "$found")"
       [ "$code" != 401 ] || { address="$found"; break; }
     done
   fi
