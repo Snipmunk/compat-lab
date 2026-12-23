@@ -34,7 +34,7 @@ foreach ($try in 1..6) {
     # Not too early: a question before the name exists makes the resolver remember "does not exist" for a while.
     Start-Sleep 20
     $name = $candidate -replace '^https://', ''
-    foreach ($round in 1..8) {   # 401 from our own server through the public address: the whole way works
+    foreach ($round in 1..9) {   # 401 from our own server through the public address: the whole way works
       $ip = $null; $code = 'no-address'
       foreach ($resolver in "https://1.1.1.1/dns-query?name=$name&type=A", "https://dns.google/resolve?name=$name&type=A") {
         try { $ip = (curl.exe -s -m 8 -H 'accept: application/dns-json' $resolver | ConvertFrom-Json).Answer | Where-Object type -EQ 1 | Select-Object -First 1 -ExpandProperty data } catch { }
@@ -44,11 +44,7 @@ foreach ($try in 1..6) {
       if ($code -eq '401') { $address = $candidate; break }
       Start-Sleep 8
     }
-    # Connected, only the name is not known here yet: the operator's side asks again on its own.
-    if (-not $address -and $code -eq 'no-address' -and (Select-String -Path $log -Pattern 'Registered tunnel connection' -Quiet)) {
-      Write-Host 'tunnel is connected, its name does not resolve here yet'
-      $address = $candidate
-    }
+    # Now and then a quick tunnel connects but never gets its DNS record: only another tunnel helps then.
   }
   if ($address) { break }
   Write-Host "tunnel attempt $try failed (last code $code)"
