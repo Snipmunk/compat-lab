@@ -21,6 +21,9 @@ on:
       minutes:
         description: Stop after this many minutes
         default: '300'
+      idle:
+        description: Stop after this many unused minutes
+        default: '45'
 permissions:
   contents: read
 concurrency:
@@ -34,6 +37,7 @@ jobs:
       DESK_KIND: ${{ inputs.kind }}
       DESK_ARGS: ${{ inputs.args }}
       DESK_MINUTES: ${{ inputs.minutes }}
+      DESK_IDLE: ${{ inputs.idle }}
     steps:
       - uses: actions/checkout@v4
       - name: Start (Windows)
@@ -56,7 +60,7 @@ jobs:
           overwrite: true
       - name: Hold
         shell: bash
-        # Ends on request, after the asked time, or when nobody used the desk for 40 minutes.
+        # Ends on request, after the asked time, or when nobody used the desk for a while.
         run: |
           work="${RUNNER_TEMP//\\//}/desk"
           end=$(( $(date +%s) + DESK_MINUTES * 60 ))
@@ -64,6 +68,6 @@ jobs:
             now=$(date +%s)
             [ "$now" -lt "$end" ] || { echo "time is up"; break; }
             last=$(cat "$work/last" 2>/dev/null || echo "$now")
-            [ $(( now - last )) -lt 2400 ] || { echo "unused, stopping"; break; }
+            [ $(( now - last )) -lt $(( DESK_IDLE * 60 )) ] || { echo "unused, stopping"; break; }
             sleep 10
           done

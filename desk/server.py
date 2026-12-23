@@ -58,6 +58,9 @@ def start_job(script, shell, cwd=None, timeout=1800, env=None):
         path = WORK / f"job-{job}.sh"
         path.write_text(script, encoding="utf-8", newline="\n")
         command = ["bash", str(path)]
+    if shell != "host" and hasattr(BACKEND, "command"):  # a desk inside a virtual machine runs commands in there
+        command = BACKEND.command(path, shell, cwd, env or {})
+        cwd = env = None
     environment = {**os.environ, "PYTHONUTF8": "1", **(env or {})}
     if SYSTEM == "Windows":
         flags = 0x08000000 | 0x00000200  # no console window (it would steal the focus), own process group
@@ -168,6 +171,9 @@ class Handler(BaseHTTPRequestHandler):
         query = dict(urllib.parse.parse_qsl(url.query))
         route = url.path.strip("/")
         try:
+            if route in ("put", "get") and hasattr(BACKEND, route) and not query.get("host"):
+                answer = getattr(BACKEND, route)(query["path"], *([body] if route == "put" else []))
+                return self.send(200, answer, "application/octet-stream") if route == "get" else self.send(200, answer)
             if route == "put":
                 path = Path(os.path.expandvars(os.path.expanduser(query["path"])))
                 path = path if path.is_absolute() else WORK / path
