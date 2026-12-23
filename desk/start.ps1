@@ -20,7 +20,7 @@ Remove-Item Env:LAB_TOKEN
 $bare = $all | Where-Object { $_ -notmatch '^LAB_TOKEN=' }
 
 $address = $null
-foreach ($try in 1..6) {
+foreach ($try in 1..12) {
   $log = "$work\tunnel-$try.log"
   $tunnel = Start-Detached "`"$work\cloudflared.exe`" tunnel --no-autoupdate --protocol http2 --logfile `"$log`" --url http://127.0.0.1:8765" $bare
   $found = $null
@@ -31,25 +31,22 @@ foreach ($try in 1..6) {
   }
   if ($found) {
     $candidate = $found.Matches[0].Value
-    # Not too early: a question before the name exists makes the resolver remember "does not exist" for a while.
-    Start-Sleep 20
+    # Every quick tunnel sits on the same two Cloudflare addresses, so no resolver is asked: they remember "no such name"
+    # for minutes. 401 = our own server answered through the public address, 530 = no DNS record (yet).
     $name = $candidate -replace '^https://', ''
-    foreach ($round in 1..9) {   # 401 from our own server through the public address: the whole way works
-      $ip = $null; $code = 'no-address'
-      foreach ($resolver in "https://1.1.1.1/dns-query?name=$name&type=A", "https://dns.google/resolve?name=$name&type=A") {
-        try { $ip = (curl.exe -s -m 8 -H 'accept: application/dns-json' $resolver | ConvertFrom-Json).Answer | Where-Object type -EQ 1 | Select-Object -First 1 -ExpandProperty data } catch { }
-        if ($ip) { break }
+    foreach ($round in 1..15) {   # some tunnels never get their DNS record: after a minute only another tunnel helps
+      Start-Sleep 4
+      foreach ($edge in '104.16.230.132', '104.16.231.132') {
+        $code = curl.exe -s -o NUL -m 10 -w '%{http_code}' --resolve "${name}:443:$edge" "$candidate/ping"
+        if ($code -ne '000') { break }
       }
-      if ($ip) { $code = curl.exe -s -o NUL -m 10 -w '%{http_code}' --resolve "${name}:443:$ip" "$candidate/ping" }
       if ($code -eq '401') { $address = $candidate; break }
-      Start-Sleep 8
     }
-    # Now and then a quick tunnel connects but never gets its DNS record: only another tunnel helps then.
   }
   if ($address) { break }
   Write-Host "tunnel attempt $try failed (last code $code)"
   Stop-Process -Id $tunnel -Force -ErrorAction SilentlyContinue
-  Start-Sleep (5 * $try)
+  Start-Sleep ([Math]::Min(3 * $try, 15))
 }
 if (-not $address) {
   Get-Content "$work\server.log" -Tail 15 -ErrorAction SilentlyContinue

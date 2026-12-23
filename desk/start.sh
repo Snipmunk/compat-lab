@@ -37,17 +37,18 @@ fi
 nohup "$work/venv/bin/python3" desk/server.py > "$work/server.log" 2>&1 &
 server=$!
 unset LAB_TOKEN
-# Asks 1.1.1.1 for the fresh name itself: the local resolver may remember that it did not exist yet, and Apple's curl
-# has no DNS over HTTPS.
+# Every quick tunnel sits on the same two Cloudflare addresses, so no resolver is asked: they remember "no such name" for
+# minutes. 401 = our own server answered through the public address, 530 = this tunnel has no DNS record (yet).
 reach() {
-  local host="${1#https://}" ip
-  ip="$(curl -s -m 8 -H 'accept: application/dns-json' "https://1.1.1.1/dns-query?name=$host&type=A" | grep -oE '"data":"[0-9.]+"' | head -1 | cut -d'"' -f4)"
-  [ -n "$ip" ] || ip="$(curl -s -m 8 "https://dns.google/resolve?name=$host&type=A" | grep -oE '"data":"[0-9.]+"' | head -1 | cut -d'"' -f4)"
-  [ -n "$ip" ] || { echo "no-address"; return 0; }
-  curl -s -o /dev/null -m 10 -w '%{http_code}' --resolve "$host:443:$ip" "$1/ping" || true
+  local host="${1#https://}" edge code=
+  for edge in 104.16.230.132 104.16.231.132; do
+    code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' --resolve "$host:443:$edge" "$1/ping" || true)"
+    [ "$code" = 000 ] || break
+  done
+  echo "$code"
 }
 address=
-for try in 1 2 3 4 5 6; do
+for try in $(seq 12); do
   log="$work/tunnel-$try.log"
   nohup "$work/cloudflared" tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:8765 > "$log" 2>&1 &
   tunnel=$!
@@ -58,9 +59,8 @@ for try in 1 2 3 4 5 6; do
     [ -z "$found" ] || break
   done
   if [ -n "$found" ]; then
-    sleep 15   # asking before the name exists would get "no such name" remembered for a minute
-    for _ in $(seq 18); do   # 401 from our own server through the public address: the whole way works
-      sleep 5
+    for _ in $(seq 15); do   # some tunnels never get their DNS record: after a minute only another tunnel helps
+      sleep 4
       code="$(reach "$found")"
       [ "$code" != 401 ] || { address="$found"; break; }
     done
@@ -68,7 +68,7 @@ for try in 1 2 3 4 5 6; do
   [ -z "$address" ] || break
   echo "tunnel attempt $try failed (last code $code)"
   kill "$tunnel" 2>/dev/null || true
-  sleep $((5 * try))
+  sleep $((try < 5 ? 3 * try : 15))
 done
 if [ -z "$address" ]; then
   tail -15 "$work/server.log"
