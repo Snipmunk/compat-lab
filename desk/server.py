@@ -66,7 +66,7 @@ def start_job(script, shell, cwd=None, timeout=1800, env=None):
     if SYSTEM == "Windows":
         flags = 0x08000000 | 0x00000200  # no console window (it would steal the focus), own process group
         if shell == "ps":
-            environment.pop("PSModulePath", None)  # the runner's is PowerShell 7's and hides the modules of Windows PowerShell
+            environment = {key: value for key, value in environment.items() if key.upper() != "PSMODULEPATH"}
     handle = open(log, "wb")
     process = subprocess.Popen(command, stdout=handle, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                cwd=cwd or str(WORK), env=environment, creationflags=flags) if SYSTEM == "Windows" else \
