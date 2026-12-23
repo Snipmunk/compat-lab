@@ -33,7 +33,11 @@ foreach ($try in 1..6) {
     $candidate = $found.Matches[0].Value
     foreach ($round in 1..12) {   # 401 from our own server through the public address: the whole way works
       Start-Sleep 5
-      $code = curl.exe -s -o NUL -m 10 -w '%{http_code}' --doh-url https://1.1.1.1/dns-query "$candidate/ping"
+      # Asks 1.1.1.1 for the fresh name itself: the local resolver may remember that it did not exist yet.
+      $name = $candidate -replace '^https://', ''
+      $ip = (curl.exe -s -m 8 -H 'accept: application/dns-json' "https://1.1.1.1/dns-query?name=$name&type=A" | ConvertFrom-Json).Answer | Where-Object type -EQ 1 | Select-Object -First 1 -ExpandProperty data
+      if (-not $ip) { $code = 'no-address'; continue }
+      $code = curl.exe -s -o NUL -m 10 -w '%{http_code}' --resolve "${name}:443:$ip" "$candidate/ping"
       if ($code -eq '401') { $address = $candidate; break }
     }
   }
