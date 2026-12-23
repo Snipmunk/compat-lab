@@ -118,7 +118,12 @@ case "focus":
     var result: [String: Any] = ["app": NSWorkspace.shared.frontmostApplication?.localizedName ?? "",
         "bundle": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "", "trusted": AXIsProcessTrusted(),
         "secureInput": IsSecureEventInputEnabled()]
-    if let element = attribute(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute) {
+    // The system-wide question often stays unanswered for a helper without a window; the program itself knows.
+    var focused = attribute(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute)
+    if focused == nil, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier {
+        focused = attribute(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute)
+    }
+    if let element = focused {
         let element = element as! AXUIElement
         result["role"] = attribute(element, kAXRoleAttribute) as? String ?? ""
         result["subrole"] = attribute(element, kAXSubroleAttribute) as? String ?? ""
@@ -153,6 +158,10 @@ case "activate":
         return app.activationPolicy != .prohibited && expression.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil
     }) else { fail("no program matches \(args[1])") }
     app.activate(options: [.activateAllWindows]); usleep(400_000)
+    // Since macOS 14 a background helper may not push a program forward; accessibility and the launcher still may.
+    func front() -> Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier }
+    if !front() { AXUIElementSetAttributeValue(AXUIElementCreateApplication(app.processIdentifier), kAXFrontmostAttribute as CFString, kCFBooleanTrue); usleep(400_000) }
+    if !front(), let url = app.bundleURL { NSWorkspace.shared.open(url); usleep(900_000) }
     out(["front": NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier, "app": app.localizedName ?? ""])
 case "clip":
     if args.count > 2 && args[1] == "set" { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(args[2], forType: .string); out(["set": args[2].count]) }
