@@ -37,51 +37,18 @@ fi
 nohup "$work/venv/bin/python3" desk/server.py > "$work/server.log" 2>&1 &
 server=$!
 unset LAB_TOKEN
-# 401 = our own server answered through the public address: the whole way works. Every Cloudflare quick tunnel sits on the
-# same two addresses, so no resolver is asked there: they remember "no such name" for minutes. 530 = no DNS record (yet).
-reach() {
-  local host="${1#https://}" edge code=
-  case "$host" in *.lhr.life) curl -s -o /dev/null -m 10 -w '%{http_code}' "$1/ping" || true; return ;; esac
-  for edge in 104.16.230.132 104.16.231.132; do
-    code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' --resolve "$host:443:$edge" "$1/ping" || true)"
-    [ "$code" = 000 ] || break
-  done
-  echo "$code"
-}
-address=
-for try in $(seq 12); do
-  log="$work/tunnel-$try.log"
-  if [ $((try % 2)) = 1 ]; then
-    nohup "$work/cloudflared" tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:8765 > "$log" 2>&1 < /dev/null &
-    pattern='https://[a-z0-9-]+\.trycloudflare\.com'
-  else   # for hours at a time Cloudflare hands out tunnels without a name; this way needs no account either
-    nohup ssh -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$work/known_hosts" -o ServerAliveInterval=30 \
-      -o ExitOnForwardFailure=yes -R 80:127.0.0.1:8765 nokey@localhost.run > "$log" 2>&1 < /dev/null &
-    pattern='https://[a-z0-9]+\.lhr\.life'
-  fi
-  tunnel=$!
-  found=; code=
-  for _ in $(seq 30); do
-    sleep 1
-    found="$(grep -oE "$pattern" "$log" | head -1 || true)"
-    [ -z "$found" ] || break
-  done
-  if [ -n "$found" ]; then
-    for _ in $(seq 8); do   # a tunnel without a name does not get one later (measured: none in four minutes)
-      sleep 3
-      code="$(reach "$found")"
-      [ "$code" != 401 ] || { address="$found"; break; }
-    done
-  fi
-  [ -z "$address" ] || break
-  echo "tunnel attempt $try failed (last code $code)"
-  kill "$tunnel" 2>/dev/null || true
-  sleep $((try < 5 ? 2 * try : 15))
+nohup "$work/venv/bin/python3" desk/tunnel.py "$work" > "$work/tunnel.log" 2>&1 < /dev/null &
+for second in $(seq 420); do
+  sleep 1
+  ways="$(grep -oE 'https://' "$work/urls.json" 2>/dev/null | wc -l || true)"
+  [ "$ways" -gt 0 ] || continue
+  first="${first:-$second}"
+  if [ "$ways" -ge 3 ] || [ $((second - first)) -ge 12 ]; then break; fi   # a second way as a spare is worth a few seconds
 done
-if [ -z "$address" ]; then
+if [ "${ways:-0}" -eq 0 ]; then
   tail -15 "$work/server.log"
-  tail -15 "$log" | sed -E 's#https://[a-z0-9-]+\.(trycloudflare\.com|lhr\.life)#(address)#g'
+  tail -25 "$work/tunnel.log"
   exit 1
 fi
-echo "$address" > url.txt
-echo "desk is up, tunnel attempt $try"
+grep -oE 'https://[a-z0-9.-]+' "$work/urls.json" > url.txt
+echo "desk is up, $ways tunnels after $second s"

@@ -164,6 +164,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
+        try:   # every way that works right now; the caller switches when one breaks
+            self.send_header("X-Desk-Urls", " ".join(json.loads((WORK / "urls.json").read_text())))
+        except (OSError, ValueError):
+            pass
         self.end_headers()
         self.wfile.write(body)
 
