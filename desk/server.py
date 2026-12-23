@@ -23,6 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 TOKEN = os.environ.pop("LAB_TOKEN")
+LOCAL_TOKEN = uuid.uuid4().hex  # for scripts this server starts itself: they may use its own interface
 SYSTEM = platform.system()
 WORK = Path(os.environ.get("DESK_WORK") or Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "desk")
 WORK.mkdir(parents=True, exist_ok=True)
@@ -61,7 +62,7 @@ def start_job(script, shell, cwd=None, timeout=1800, env=None):
     if shell != "host" and hasattr(BACKEND, "command"):  # a desk inside a virtual machine runs commands in there
         command = BACKEND.command(path, shell, cwd, env or {})
         cwd = env = None
-    environment = {**os.environ, "PYTHONUTF8": "1", **(env or {})}
+    environment = {**os.environ, "PYTHONUTF8": "1", "DESK_TOKEN": LOCAL_TOKEN, **(env or {})}
     if SYSTEM == "Windows":
         flags = 0x08000000 | 0x00000200  # no console window (it would steal the focus), own process group
         if shell == "ps":
@@ -171,7 +172,7 @@ class Handler(BaseHTTPRequestHandler):
         given = self.headers.get("Authorization", "").encode()
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
-        if not hmac.compare_digest(given, f"Bearer {TOKEN}".encode()):
+        if not any(hmac.compare_digest(given, f"Bearer {token}".encode()) for token in (TOKEN, LOCAL_TOKEN)):
             return self.send(401, {"error": "token"})
         touch()
         url = urllib.parse.urlparse(self.path)
