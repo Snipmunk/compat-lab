@@ -1,0 +1,69 @@
+name: desk
+run-name: desk ${{ inputs.name }} (${{ inputs.runner }})
+# One test computer: starts the control server behind a tunnel and keeps the runner alive while tests use it.
+# Only people with write access can start it, and the server answers only with the token from the repository secret.
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: Desk name
+        required: true
+      runner:
+        description: Runner label
+        required: true
+        default: windows-2025
+      kind:
+        description: Backend (auto, vm, droid, host)
+        default: auto
+      args:
+        description: Arguments for the backend
+        default: ''
+      minutes:
+        description: Stop after this many minutes
+        default: '300'
+permissions:
+  contents: read
+concurrency:
+  group: desk-${{ inputs.name }}
+  cancel-in-progress: true
+jobs:
+  desk:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 355
+    env:
+      DESK_KIND: ${{ inputs.kind }}
+      DESK_ARGS: ${{ inputs.args }}
+      DESK_MINUTES: ${{ inputs.minutes }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          LAB_TOKEN: ${{ secrets.LAB_TOKEN }}
+        run: ./desk/start.ps1
+      - name: Start (macOS, Linux)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          LAB_TOKEN: ${{ secrets.LAB_TOKEN }}
+        run: bash desk/start.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desk-${{ inputs.name }}
+          path: url.txt
+          retention-days: 1
+          overwrite: true
+      - name: Hold
+        shell: bash
+        # Ends on request, after the asked time, or when nobody used the desk for 40 minutes.
+        run: |
+          work="${RUNNER_TEMP//\\//}/desk"
+          end=$(( $(date +%s) + DESK_MINUTES * 60 ))
+          while [ ! -f "$work/stop" ]; do
+            now=$(date +%s)
+            [ "$now" -lt "$end" ] || { echo "time is up"; break; }
+            last=$(cat "$work/last" 2>/dev/null || echo "$now")
+            [ $(( now - last )) -lt 2400 ] || { echo "unused, stopping"; break; }
+            sleep 10
+          done

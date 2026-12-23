@@ -1,0 +1,5 @@
+__pycache__/
+url.txt
+*.png
+*.jpg
+*.log
