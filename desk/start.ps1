@@ -16,8 +16,11 @@ function Start-Detached($command, $environment) {
 }
 $all = Get-ChildItem Env: | Where-Object { $_.Name -notmatch '^(ACTIONS_|GITHUB_TOKEN)' } | ForEach-Object { "$($_.Name)=$($_.Value)" }
 $server = Start-Detached "cmd.exe /d /c `"`"$python`" -X utf8 `"$PWD\desk\server.py`" > `"$work\server.log`" 2>&1`"" $all
+Set-Content "$work\box.py" 'import hashlib, hmac, os
+for purpose in ("desk", "sign"): print("lab" + hmac.new(os.environ["LAB_TOKEN"].encode(), (purpose + ":" + os.environ["DESK_NAME"]).encode(), hashlib.sha256).hexdigest()[:40])'
+$box = & $python "$work\box.py"   # where it leaves new addresses, see tunnel.py
 Remove-Item Env:LAB_TOKEN
-$bare = $all | Where-Object { $_ -notmatch '^LAB_TOKEN=' }
+$bare = @($all | Where-Object { $_ -notmatch '^LAB_TOKEN=' }) + "DESK_BOX=$($box[0])" + "DESK_SIGN=$($box[1])"
 
 Start-Detached "cmd.exe /d /c `"`"$python`" -X utf8 `"$PWD\desk\tunnel.py`" `"$work`" > `"$work\tunnel.log`" 2>&1`"" $bare | Out-Null
 $first = 0
@@ -26,7 +29,7 @@ foreach ($second in 1..420) {
   $ways = @(Select-String -Path "$work\urls.json" -Pattern 'https://[a-z0-9.-]+' -AllMatches -ErrorAction SilentlyContinue | ForEach-Object { $_.Matches.Value })
   if (-not $ways.Count) { continue }
   if (-not $first) { $first = $second }
-  if ($ways.Count -ge 3 -or $second - $first -ge 12) { break }   # a second way as a spare is worth a few seconds
+  if ($ways -match 'srv\.us' -or $second - $first -ge 20) { break }   # that address stays, the others change
 }
 if (-not $ways.Count) {
   Get-Content "$work\server.log" -Tail 15 -ErrorAction SilentlyContinue

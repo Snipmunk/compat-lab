@@ -34,6 +34,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 355
     env:
+      DESK_NAME: ${{ inputs.name }}
       DESK_KIND: ${{ inputs.kind }}
       DESK_ARGS: ${{ inputs.args }}
       DESK_MINUTES: ${{ inputs.minutes }}

@@ -36,6 +36,8 @@ fi
 
 nohup "$work/venv/bin/python3" desk/server.py > "$work/server.log" 2>&1 &
 server=$!
+read -r DESK_BOX DESK_SIGN < <(python3 -c 'import hashlib,hmac,os; t=os.environ["LAB_TOKEN"].encode(); n=os.environ["DESK_NAME"]; print(*("lab"+hmac.new(t,(p+":"+n).encode(),hashlib.sha256).hexdigest()[:40] for p in ("desk","sign")))')   # where it leaves new addresses, see tunnel.py
+export DESK_BOX DESK_SIGN
 unset LAB_TOKEN
 nohup "$work/venv/bin/python3" desk/tunnel.py "$work" > "$work/tunnel.log" 2>&1 < /dev/null &
 for second in $(seq 420); do
@@ -43,7 +45,7 @@ for second in $(seq 420); do
   ways="$(grep -oE 'https://' "$work/urls.json" 2>/dev/null | wc -l || true)"
   [ "$ways" -gt 0 ] || continue
   first="${first:-$second}"
-  if [ "$ways" -ge 3 ] || [ $((second - first)) -ge 12 ]; then break; fi   # a second way as a spare is worth a few seconds
+  if grep -q 'srv\.us' "$work/urls.json" || [ $((second - first)) -ge 20 ]; then break; fi   # that address stays, the others change
 done
 if [ "${ways:-0}" -eq 0 ]; then
   tail -15 "$work/server.log"
