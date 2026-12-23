@@ -65,10 +65,6 @@ for try in 1 2 3 4 5 6; do
       [ "$code" != 401 ] || { address="$found"; break; }
     done
   fi
-  # Both public resolvers can lag behind for minutes while the tunnel itself is connected: publish it then, the
-  # caller keeps asking for the name.
-  if [ -z "$address" ] && [ "$code" = no-address ] && grep -q "Registered tunnel connection" "$log" &&
-     [ "$(curl -s -o /dev/null -m 10 -w '%{http_code}' http://127.0.0.1:8765/ping)" = 401 ]; then address="$found"; fi
   [ -z "$address" ] || break
   echo "tunnel attempt $try failed (last code $code)"
   kill "$tunnel" 2>/dev/null || true
