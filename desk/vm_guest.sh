@@ -89,13 +89,13 @@ rm -f /etc/xdg/autostart/xfce4-screensaver.desktop /etc/xdg/autostart/light-lock
 if [ "$desktop" = kde ] && [[ "$options" != *" a11y-off "* ]]; then echo 'QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1' >> /etc/environment; fi
 
 # Fedora KDE: the first-boot wizard (plasma-setup) takes over the display manager and replaces its autologin.
-if [ "$desktop" = kde ] && systemctl list-unit-files | grep -q '^plasma-setup.service'; then
+if [ "$desktop" = kde ] && [ -e /usr/lib/systemd/system/plasma-setup.service ]; then
   touch /etc/plasma-setup-done
   systemctl mask plasma-setup.service >/dev/null 2>&1
 fi
 
 # Automatic login on the graphical seat.
-if [ "$desktop" = kde ] && systemctl list-unit-files | grep -q '^plasmalogin.service'; then dm=plasmalogin
+if [ "$desktop" = kde ] && [ -e /usr/lib/systemd/system/plasmalogin.service ]; then dm=plasmalogin
 elif [ "$desktop" = kde ]; then dm=sddm
 elif [ "$desktop" = gnome ]; then if [ -d /etc/gdm3 ] || [ -f /usr/sbin/gdm3 ]; then dm=gdm3; else dm=gdm; fi
 else dm=lightdm; fi

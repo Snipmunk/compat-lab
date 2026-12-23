@@ -9,6 +9,7 @@ import android.content.Context;
 import android.graphics.Rect;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.InputDevice;
@@ -90,7 +91,14 @@ public class Helper extends Instrumentation {
         }
     }
 
+    /** UiAutomation caches window trees and may answer with the screen before last: drop the cache before reading. */
+    private void fresh() {
+        if (Build.VERSION.SDK_INT >= 34) ui.clearCache();
+        else ui.setServiceInfo(ui.getServiceInfo());
+    }
+
     private JSONArray windows(boolean nodes) throws Exception {
+        fresh();
         JSONArray list = new JSONArray();
         for (AccessibilityWindowInfo window : ui.getWindows()) {
             Rect bounds = new Rect();
@@ -143,6 +151,7 @@ public class Helper extends Instrumentation {
     }
 
     private JSONObject focus() throws Exception {
+        fresh();
         AccessibilityNodeInfo node = ui.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
         if (node == null) for (AccessibilityWindowInfo window : ui.getWindows()) {
             AccessibilityNodeInfo root = window.getRoot();
