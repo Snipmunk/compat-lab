@@ -31,14 +31,23 @@ foreach ($try in 1..6) {
   }
   if ($found) {
     $candidate = $found.Matches[0].Value
-    foreach ($round in 1..12) {   # 401 from our own server through the public address: the whole way works
-      Start-Sleep 5
-      # Asks 1.1.1.1 for the fresh name itself: the local resolver may remember that it did not exist yet.
-      $name = $candidate -replace '^https://', ''
-      $ip = (curl.exe -s -m 8 -H 'accept: application/dns-json' "https://1.1.1.1/dns-query?name=$name&type=A" | ConvertFrom-Json).Answer | Where-Object type -EQ 1 | Select-Object -First 1 -ExpandProperty data
-      if (-not $ip) { $code = 'no-address'; continue }
-      $code = curl.exe -s -o NUL -m 10 -w '%{http_code}' --resolve "${name}:443:$ip" "$candidate/ping"
+    # Not too early: a question before the name exists makes the resolver remember "does not exist" for a while.
+    Start-Sleep 20
+    $name = $candidate -replace '^https://', ''
+    foreach ($round in 1..8) {   # 401 from our own server through the public address: the whole way works
+      $ip = $null; $code = 'no-address'
+      foreach ($resolver in "https://1.1.1.1/dns-query?name=$name&type=A", "https://dns.google/resolve?name=$name&type=A") {
+        try { $ip = (curl.exe -s -m 8 -H 'accept: application/dns-json' $resolver | ConvertFrom-Json).Answer | Where-Object type -EQ 1 | Select-Object -First 1 -ExpandProperty data } catch { }
+        if ($ip) { break }
+      }
+      if ($ip) { $code = curl.exe -s -o NUL -m 10 -w '%{http_code}' --resolve "${name}:443:$ip" "$candidate/ping" }
       if ($code -eq '401') { $address = $candidate; break }
+      Start-Sleep 8
+    }
+    # Connected, only the name is not known here yet: the operator's side asks again on its own.
+    if (-not $address -and $code -eq 'no-address' -and (Select-String -Path $log -Pattern 'Registered tunnel connection' -Quiet)) {
+      Write-Host 'tunnel is connected, its name does not resolve here yet'
+      $address = $candidate
     }
   }
   if ($address) { break }
