@@ -1,6 +1,6 @@
 // Hands and eyes of a macOS desk: types with real key codes of the active layout, clicks, reads the focused element.
 // macdesk type <text> <delayMs> | key <cmd+shift+space> <times> | mouse <click|move|drag|scroll> x y … | focus | windows
-// macdesk activate <regex> | clip [set <text>] | layout <name>
+// macdesk activate <regex> | clip [set <text>] | layout <name> | fields <pid>
 import AppKit
 import ApplicationServices
 import Carbon
@@ -133,6 +133,30 @@ case "focus":
         if let text = attribute(element, kAXValueAttribute) as? String { result["text"] = String(text.prefix(20000)) }
     }
     out(result)
+case "fields":   // text fields a program reports, without switching anything on in it
+    guard args.count > 1, let pid = pid_t(args[1]) else { fail("which process?") }
+    var fields: [[String: Any]] = [], seen = 0
+    let until = Date().addingTimeInterval(7)
+    func walk(_ element: AXUIElement, _ depth: Int) {
+        seen += 1
+        if depth > 45 || seen > 8000 || Date() > until { return }
+        let role = attribute(element, kAXRoleAttribute) as? String ?? ""
+        if ["AXTextArea", "AXTextField", "AXComboBox", "AXSearchField"].contains(role) {
+            var point = CGPoint.zero, size = CGSize.zero
+            if let value = attribute(element, kAXPositionAttribute) { AXValueGetValue(value as! AXValue, .cgPoint, &point) }
+            if let value = attribute(element, kAXSizeAttribute) { AXValueGetValue(value as! AXValue, .cgSize, &size) }
+            let subrole = attribute(element, kAXSubroleAttribute) as? String ?? ""
+            let enabled = attribute(element, kAXEnabledAttribute) as? Bool ?? true
+            if enabled && subrole != "AXSecureTextField" && size.width > 0 {
+                fields.append(["art": role, "class": subrole, "name": (attribute(element, kAXTitleAttribute) as? String ?? "") + (attribute(element, kAXDescriptionAttribute) as? String ?? ""),
+                               "rect": [Int(point.x), Int(point.y), Int(point.x + size.width), Int(point.y + size.height)]])
+            }
+            if role == "AXTextArea" { return }
+        }
+        for child in (attribute(element, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(child, depth + 1) }
+    }
+    for window in (attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement]) ?? [] { walk(window, 0) }
+    out(["fields": fields])
 case "windows":
     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []

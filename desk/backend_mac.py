@@ -49,6 +49,10 @@ def do_windows(all=False):
     return {"windows": rows if all else [r for r in rows if r["layer"] == 0 or "nip" in str(r["exe"])]}
 
 
+def do_fields(pid):
+    return _call("fields", pid)
+
+
 def do_activate(pattern):
     return _call("activate", pattern)
 
