@@ -58,14 +58,16 @@ def start_job(script, shell, cwd=None, timeout=1800, env=None):
         path = WORK / f"job-{job}.sh"
         path.write_text(script, encoding="utf-8", newline="\n")
         command = ["bash", str(path)]
+    environment = {**os.environ, "PYTHONUTF8": "1", **(env or {})}
     if SYSTEM == "Windows":
         flags = 0x08000000 | 0x00000200  # no console window (it would steal the focus), own process group
+        if shell == "ps":
+            environment.pop("PSModulePath", None)  # the runner's is PowerShell 7's and hides the modules of Windows PowerShell
     handle = open(log, "wb")
     process = subprocess.Popen(command, stdout=handle, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                               cwd=cwd or str(WORK), env={**os.environ, "PYTHONUTF8": "1", **(env or {})},
-                               creationflags=flags) if SYSTEM == "Windows" else \
+                               cwd=cwd or str(WORK), env=environment, creationflags=flags) if SYSTEM == "Windows" else \
         subprocess.Popen(command, stdout=handle, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                         cwd=cwd or str(WORK), env={**os.environ, **(env or {})}, start_new_session=True)
+                         cwd=cwd or str(WORK), env=environment, start_new_session=True)
     JOBS[job] = {"process": process, "log": log, "start": time.time(), "deadline": time.time() + timeout}
     return job
 
@@ -102,6 +104,43 @@ def shot(query):
     return out.getvalue(), "image/jpeg"
 
 
+def matches(text, want, mode):
+    text, want = (text or "").replace("\r\n", "\n").replace("\r", "\n"), want or ""
+    return {"contains": want in text, "gone": want not in text, "equals": text.strip() == want.strip()}[mode]
+
+
+def sequence(steps, folder="seq"):
+    """Runs keyboard, mouse, clipboard and reading steps back to back, so timing does not depend on the tunnel."""
+    target = WORK / folder
+    target.mkdir(parents=True, exist_ok=True)
+    began, rows = time.perf_counter(), []
+    for step in steps:
+        name, args = step[0], (step[1] if len(step) > 1 else {})
+        at, result = time.perf_counter(), None
+        try:
+            if name == "wait":
+                time.sleep(args["ms"] / 1000)
+            elif name == "until":  # waits for a text in the focused element; hit=None means it never came
+                limit, hit, text = at + args.get("timeout", 3000) / 1000, None, None
+                while time.perf_counter() < limit:
+                    text = (BACKEND.do_focus() or {}).get("text")
+                    if matches(text, args["text"], args.get("mode", "contains")):
+                        hit = round((time.perf_counter() - at) * 1000)
+                        break
+                    time.sleep(0.015)
+                result = {"hit": hit, "text": text}
+            elif name == "shot":
+                path = target / f"{args['name']}.jpg"
+                BACKEND.shot().convert("RGB").save(path, "JPEG", quality=80)
+                result = {"path": str(path)}
+            else:
+                result = getattr(BACKEND, f"do_{name}")(**args)
+        except Exception as error:
+            result = {"error": f"{type(error).__name__}: {error}"}
+        rows.append({"do": name, "at": round((at - began) * 1000), "ms": round((time.perf_counter() - at) * 1000), "result": result})
+    return {"steps": rows}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -118,6 +157,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def handle_request(self, method):
+        global BACKEND
         given = self.headers.get("Authorization", "").encode()
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
@@ -157,6 +197,12 @@ class Handler(BaseHTTPRequestHandler):
             if route == "stop":
                 (WORK / "stop").write_text("1")
                 return self.send(200, {"stopping": True})
+            if route == "reload":  # takes over a changed backend without a new runner
+                BACKEND = importlib.reload(BACKEND)
+                return self.send(200, {"reloaded": BACKEND.__file__})
+            if route == "seq":
+                with INPUT:
+                    return self.send(200, sequence(**data))
             action = getattr(BACKEND, f"do_{route}", None)
             if not action:
                 return self.send(404, {"error": f"{KIND} has no {route}"})
