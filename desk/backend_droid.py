@@ -100,3 +100,69 @@ def do_windows(all=False):
 
 def do_clip(set=None):
     return helper("clip", **({} if set is None else {"set": set}))
+
+
+KEYS = {"enter": 66, "backspace": 67, "delete": 112, "tab": 61, "esc": 111, "space": 62, "home": 122, "end": 123,
+        "left": 21, "up": 19, "right": 22, "down": 20, "pgup": 92, "pgdn": 93, "back": 4, "launcher": 3,
+        "recents": 187, "menu": 82, "insert": 124, "search": 84}
+META = {"shift": 0x41, "alt": 0x12, "ctrl": 0x3000, "meta": 0x30000, "win": 0x30000}
+
+
+def do_key(combo, times=1, delay=60):
+    """ctrl+a, shift+left, enter, back, launcher, recents …"""
+    *mods, name = combo.lower().split("+")
+    meta = 0
+    for mod in mods:
+        meta |= META[mod]
+    if name in KEYS:
+        code = KEYS[name]
+    elif len(name) == 1 and name.isalpha():
+        code = 29 + ord(name) - ord("a")
+    elif len(name) == 1 and name.isdigit():
+        code = 7 + int(name)
+    else:
+        raise ValueError(f"unknown key {name}")
+    for _ in range(times):
+        helper("key", code=code, meta=meta)
+        time.sleep(delay / 1000)
+    return {"key": combo, "times": times}
+
+
+def do_hardtype(text, delay=60):
+    """Like an attached keyboard: key events that the soft keyboard only sees as hardware input (US layout)."""
+    result = helper("text", text=text, delay=delay)
+    return {"typed": len(text) - len(result["missing"]), "missing": result["missing"]}
+
+
+def tap(x, y, ms=40):
+    helper("touch", points=[[x, y]], ms=ms)
+
+
+def swipe(x, y, x2, y2, ms=400):
+    helper("touch", points=[[x, y], [x2, y2]], ms=ms)
+
+
+def do_mouse(action="click", x=None, y=None, button="left", count=1, x2=None, y2=None, amount=0, ms=None):
+    """click = tap, button right = long press, drag = swipe, scroll = swipe (amount > 0 shows what is above)."""
+    if action == "click":
+        for _ in range(count):
+            tap(x, y, ms or (800 if button == "right" else 40))
+            time.sleep(0.06)
+    elif action == "drag":
+        swipe(x, y, x2, y2, ms or 500)
+    elif action == "scroll":
+        width, height = info()["screen"]
+        x, y = x if x is not None else width // 2, y if y is not None else height // 2
+        move = max(-height // 2, min(height // 2, int(amount) * height // 10))
+        swipe(x, y - move // 2, x, y + move // 2, ms or 300)
+    return {}
+
+
+def do_activate(pattern):
+    """Starts an installed app by (part of) its package name."""
+    names = [line.split(":", 1)[1] for line in sh("pm list packages").split()]
+    hits = [n for n in names if n == pattern] or [n for n in names if pattern in n]
+    if not hits:
+        raise LookupError(f"no package matches {pattern}")
+    sh(f"monkey -p {hits[0]} -c android.intent.category.LAUNCHER 1")
+    return {"started": hits[0], "other": hits[1:6]}

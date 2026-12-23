@@ -144,6 +144,13 @@ def sequence(steps, folder="seq"):
     return {"steps": rows}
 
 
+def restart():
+    time.sleep(0.4)
+    SERVER.server_close()
+    environment = {**os.environ, "LAB_TOKEN": TOKEN}
+    os.execve(sys.executable, [sys.executable, "-X", "utf8", str(Path(__file__).resolve())], environment)
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -189,7 +196,7 @@ class Handler(BaseHTTPRequestHandler):
                 extra = BACKEND.info() if hasattr(BACKEND, "info") else {}
                 return self.send(200, {"kind": KIND, "system": SYSTEM, "release": platform.version(),
                                        "machine": platform.machine(), "up": int(time.time() - START),
-                                       "work": str(WORK), **extra})
+                                       "work": str(WORK), "desk": str(Path(__file__).resolve().parent), "seq": True, **extra})
             if route == "shot":
                 image, kind = shot(query)
                 return self.send(200, image, kind)
@@ -203,6 +210,10 @@ class Handler(BaseHTTPRequestHandler):
             if route == "stop":
                 (WORK / "stop").write_text("1")
                 return self.send(200, {"stopping": True})
+            if route == "restart":  # the same process again with the files that are there now
+                self.send(200, {"restarting": True})
+                threading.Thread(target=restart, daemon=True).start()
+                return None
             if route == "reload":  # takes over a changed backend without a new runner
                 BACKEND = importlib.reload(BACKEND)
                 return self.send(200, {"reloaded": BACKEND.__file__})
@@ -226,4 +237,5 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     touch()
-    ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("DESK_PORT", "8765"))), Handler).serve_forever()
+    SERVER = ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("DESK_PORT", "8765"))), Handler)
+    SERVER.serve_forever()
