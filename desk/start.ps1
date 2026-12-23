@@ -20,37 +20,50 @@ Remove-Item Env:LAB_TOKEN
 $bare = $all | Where-Object { $_ -notmatch '^LAB_TOKEN=' }
 
 $address = $null
+$ssh = (Get-Command ssh.exe -ErrorAction SilentlyContinue).Source
+if (-not $ssh) { $ssh = 'C:\Program Files\Git\usr\bin\ssh.exe' }
 foreach ($try in 1..12) {
   $log = "$work\tunnel-$try.log"
-  $tunnel = Start-Detached "`"$work\cloudflared.exe`" tunnel --no-autoupdate --protocol http2 --logfile `"$log`" --url http://127.0.0.1:8765" $bare
+  if ($try % 2) {
+    $tunnel = Start-Detached "`"$work\cloudflared.exe`" tunnel --no-autoupdate --protocol http2 --logfile `"$log`" --url http://127.0.0.1:8765" $bare
+    $pattern = 'https://[a-z0-9-]+\.trycloudflare\.com'
+  } else {   # for hours at a time Cloudflare hands out tunnels without a name; this way needs no account either
+    $options = "-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=known_hosts -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes"
+    $tunnel = Start-Detached "cmd.exe /d /c `"`"$ssh`" $options -R 80:127.0.0.1:8765 nokey@localhost.run > `"$log`" 2>&1 < NUL`"" $bare
+    $pattern = 'https://[a-z0-9]+\.lhr\.life'
+  }
   $found = $null
-  foreach ($second in 1..40) {
+  foreach ($second in 1..30) {
     Start-Sleep 1
-    $found = Select-String -Path $log -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' -ErrorAction SilentlyContinue | Select-Object -First 1
+    $found = Select-String -Path $log -Pattern $pattern -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($found) { break }
   }
+  $code = 'no-tunnel'
   if ($found) {
     $candidate = $found.Matches[0].Value
-    # Every quick tunnel sits on the same two Cloudflare addresses, so no resolver is asked: they remember "no such name"
-    # for minutes. 401 = our own server answered through the public address, 530 = no DNS record (yet).
+    # 401 = our own server answered through the public address: the whole way works. Every Cloudflare quick tunnel sits on
+    # the same two addresses, so no resolver is asked there: they remember "no such name" for minutes. 530 = no DNS record.
     $name = $candidate -replace '^https://', ''
-    foreach ($round in 1..15) {   # some tunnels never get their DNS record: after a minute only another tunnel helps
-      Start-Sleep 4
-      foreach ($edge in '104.16.230.132', '104.16.231.132') {
-        $code = curl.exe -s -o NUL -m 10 -w '%{http_code}' --resolve "${name}:443:$edge" "$candidate/ping"
-        if ($code -ne '000') { break }
+    foreach ($round in 1..8) {   # a tunnel without a name does not get one later (measured: none in four minutes)
+      Start-Sleep 3
+      if ($name -like '*.lhr.life') { $code = curl.exe -s -o NUL -m 10 -w '%{http_code}' "$candidate/ping" }
+      else {
+        foreach ($edge in '104.16.230.132', '104.16.231.132') {
+          $code = curl.exe -s -o NUL -m 10 -w '%{http_code}' --resolve "${name}:443:$edge" "$candidate/ping"
+          if ($code -ne '000') { break }
+        }
       }
       if ($code -eq '401') { $address = $candidate; break }
     }
   }
   if ($address) { break }
   Write-Host "tunnel attempt $try failed (last code $code)"
-  Stop-Process -Id $tunnel -Force -ErrorAction SilentlyContinue
-  Start-Sleep ([Math]::Min(3 * $try, 15))
+  try { taskkill.exe /T /F /PID $tunnel *> $null } catch { }
+  Start-Sleep ([Math]::Min(2 * $try, 15))
 }
 if (-not $address) {
   Get-Content "$work\server.log" -Tail 15 -ErrorAction SilentlyContinue
-  (Get-Content $log -Tail 15 -ErrorAction SilentlyContinue) -replace 'https://[a-z0-9-]+\.trycloudflare\.com', '(address)'
+  (Get-Content $log -Tail 15 -ErrorAction SilentlyContinue) -replace 'https://[a-z0-9-]+\.(trycloudflare\.com|lhr\.life)', '(address)'
   throw 'no working tunnel'
 }
 $address | Set-Content url.txt

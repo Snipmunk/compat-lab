@@ -37,10 +37,11 @@ fi
 nohup "$work/venv/bin/python3" desk/server.py > "$work/server.log" 2>&1 &
 server=$!
 unset LAB_TOKEN
-# Every quick tunnel sits on the same two Cloudflare addresses, so no resolver is asked: they remember "no such name" for
-# minutes. 401 = our own server answered through the public address, 530 = this tunnel has no DNS record (yet).
+# 401 = our own server answered through the public address: the whole way works. Every Cloudflare quick tunnel sits on the
+# same two addresses, so no resolver is asked there: they remember "no such name" for minutes. 530 = no DNS record (yet).
 reach() {
   local host="${1#https://}" edge code=
+  case "$host" in *.lhr.life) curl -s -o /dev/null -m 10 -w '%{http_code}' "$1/ping" || true; return ;; esac
   for edge in 104.16.230.132 104.16.231.132; do
     code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' --resolve "$host:443:$edge" "$1/ping" || true)"
     [ "$code" = 000 ] || break
@@ -50,17 +51,24 @@ reach() {
 address=
 for try in $(seq 12); do
   log="$work/tunnel-$try.log"
-  nohup "$work/cloudflared" tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:8765 > "$log" 2>&1 &
+  if [ $((try % 2)) = 1 ]; then
+    nohup "$work/cloudflared" tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:8765 > "$log" 2>&1 < /dev/null &
+    pattern='https://[a-z0-9-]+\.trycloudflare\.com'
+  else   # for hours at a time Cloudflare hands out tunnels without a name; this way needs no account either
+    nohup ssh -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$work/known_hosts" -o ServerAliveInterval=30 \
+      -o ExitOnForwardFailure=yes -R 80:127.0.0.1:8765 nokey@localhost.run > "$log" 2>&1 < /dev/null &
+    pattern='https://[a-z0-9]+\.lhr\.life'
+  fi
   tunnel=$!
   found=; code=
-  for _ in $(seq 40); do
+  for _ in $(seq 30); do
     sleep 1
-    found="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$log" | head -1 || true)"
+    found="$(grep -oE "$pattern" "$log" | head -1 || true)"
     [ -z "$found" ] || break
   done
   if [ -n "$found" ]; then
-    for _ in $(seq 15); do   # some tunnels never get their DNS record: after a minute only another tunnel helps
-      sleep 4
+    for _ in $(seq 8); do   # a tunnel without a name does not get one later (measured: none in four minutes)
+      sleep 3
       code="$(reach "$found")"
       [ "$code" != 401 ] || { address="$found"; break; }
     done
@@ -68,11 +76,11 @@ for try in $(seq 12); do
   [ -z "$address" ] || break
   echo "tunnel attempt $try failed (last code $code)"
   kill "$tunnel" 2>/dev/null || true
-  sleep $((try < 5 ? 3 * try : 15))
+  sleep $((try < 5 ? 2 * try : 15))
 done
 if [ -z "$address" ]; then
   tail -15 "$work/server.log"
-  tail -15 "$log" | sed -E 's#https://[a-z0-9-]+\.trycloudflare\.com#(address)#g'
+  tail -15 "$log" | sed -E 's#https://[a-z0-9-]+\.(trycloudflare\.com|lhr\.life)#(address)#g'
   exit 1
 fi
 echo "$address" > url.txt
