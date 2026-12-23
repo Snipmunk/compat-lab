@@ -115,11 +115,14 @@ systemctl set-default graphical.target >/dev/null
 systemctl disable systemd-networkd-wait-online.service NetworkManager-wait-online.service >/dev/null 2>&1 || true
 
 # The environment of the graphical session, written by the session itself, so SSH commands can join it.
+# A file of its own: Plasma starts these entries through systemd, which would escape a $ in the Exec line.
+printf '#!/bin/sh\nenv -0 > "$XDG_RUNTIME_DIR/desk-env"\n' > /usr/local/bin/desk-env-save
+chmod 755 /usr/local/bin/desk-env-save
 cat > /etc/xdg/autostart/desk-env.desktop <<'CONF'
 [Desktop Entry]
 Type=Application
 Name=desk-env
-Exec=sh -c "env -0 > $XDG_RUNTIME_DIR/desk-env"
+Exec=/usr/local/bin/desk-env-save
 NoDisplay=true
 CONF
 cat > /usr/local/bin/desk-session <<'CONF'
