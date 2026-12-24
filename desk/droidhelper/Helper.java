@@ -187,6 +187,7 @@ public class Helper extends Instrumentation {
     private void motion(long down, int action, float x, float y) {
         // A finger, not an unknown tool: lists with item selection (the system file picker) ignore the latter.
         MotionEvent.PointerProperties finger = new MotionEvent.PointerProperties();
+        finger.id = 0;  // the constructor leaves it at -1, which the input system rejects
         finger.toolType = MotionEvent.TOOL_TYPE_FINGER;
         MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
         at.x = x;
