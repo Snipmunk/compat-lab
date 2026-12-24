@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs once in the fresh guest as root: desktop, automatic login, German keyboard, no lock or sleep, helpers.
 set -euo pipefail
+export NEEDRESTART_SUSPEND=1  # restarting services after apt can hang the SSH session
 distro="$1" desktop="$2" options="$3"
 here="$(cd "$(dirname "$0")" && pwd)"
 export DEBIAN_FRONTEND=noninteractive
