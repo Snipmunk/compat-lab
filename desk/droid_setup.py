@@ -1,13 +1,14 @@
 """Sets up the installed app on the desk's emulator: droid_setup.py [PACK.yml]
 Switches the accessibility service on (allowed on these throw-away emulators), walks through the introduction without
 an account and without consent to measurement, and imports the templates of the pack file."""
+import os
 import re
 import sys
 import time
 
 import backend_droid as b
 
-APP = "com.pixelbaum.snipmunk"
+APP = os.environ.get("DESK_APP", "com.pixelbaum.snipmunk")
 SERVICE = f"{APP}/dev.expander.app.expansion.ExpansionAccessibilityService"
 
 
@@ -46,7 +47,7 @@ def main(pack):
     b.sh(f"monkey -p {APP} -c android.intent.category.LAUNCHER 1")
     tap(r"^Skip$", 40)
     tap(r"^(Decline|No thanks)", 10, optional=True)
-    tap(r"^Automatic shortcuts paused$")       # opens the page about insertion
+    tap(r"^(Automatic shortcuts paused|Shortcuts are off)$")       # opens the page about insertion
     tap(r"^Turn on$")                           # first one: automatic shortcuts
     tap(r"^Agree and turn on$")                 # consent to the accessibility disclosure
     b.do_key("back")
